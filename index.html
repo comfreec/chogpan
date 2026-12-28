@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>코웨이 렌탈 접수 관리</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💧</text></svg>">
-<link rel="stylesheet" href="styles.css?v=20261128">
+<link rel="stylesheet" href="styles.css?v=20261205">
 </head>
 <body>
 
@@ -25,6 +25,14 @@
     <div class="notice-box">
       <strong>⚠️ 유의사항</strong>
       <p>아래 모든 정보는 반드시 <u>한 사람 명의</u>로 일치하여야 합니다.</p>
+    </div>
+
+    <div class="reception-template-action">
+      <div>
+        <strong>고객에게 접수정보 요청하기</strong>
+        <p>빈 접수양식을 문자로 보내 고객이 작성해서 회신할 수 있습니다.</p>
+      </div>
+      <button type="button" class="btn btn-primary" id="sendReceptionTemplateBtn">💬 접수양식 문자 보내기</button>
     </div>
 
     <div class="paste-reception-card">
@@ -260,7 +268,7 @@
   <!-- 접수 목록 탭 -->
   <section id="tab-list" class="tab-content">
     <div class="list-header">
-      <h2>접수 목록</h2>
+      <h2 id="listTitle">접수 목록</h2>
       <div class="list-tools">
         <input type="search" id="searchInput" placeholder="이름 / 전화번호 / 제품명 / 주소 검색...">
         <select id="monthFilter">
@@ -269,6 +277,7 @@
         <select id="managerFilter">
           <option value="">전체 담당자</option>
         </select>
+        <button type="button" class="btn btn-outline hidden-list-toggle" id="hiddenRecordsBtn">🗄️ 보관 목록</button>
       </div>
     </div>
     <div id="listCount" class="list-count"></div>
@@ -544,6 +553,6 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <script src="products-data.js?v=20260871"></script>
-<script src="app.js?v=20261128"></script>
+<script src="app.js?v=20261228"></script>
 </body>
 </html>

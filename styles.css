@@ -1602,6 +1602,22 @@ body {
 }
 
 /* ===== 접수 내용 붙여넣기 ===== */
+.reception-template-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+  padding: 16px 19px;
+  border: 1px solid #b9c8df;
+  border-radius: 14px;
+  background: linear-gradient(145deg, #f5f8ff, #eef3fb);
+  box-shadow: 0 5px 15px rgba(20,31,52,.045);
+}
+.reception-template-action strong { display: block; color: var(--navy); font-size: 14px; }
+.reception-template-action p { margin-top: 3px; color: var(--ink-soft); font-size: 12px; }
+.reception-template-action .btn { flex-shrink: 0; }
+
 .paste-reception-card {
   margin-bottom: 18px;
   padding: 20px;
@@ -1650,6 +1666,8 @@ body {
 .paste-reception-result.error { color: #963f47; background: #fff3f3; border: 1px solid #edc5c8; }
 
 @media (max-width: 640px) {
+  .reception-template-action { align-items: stretch; flex-direction: column; padding: 14px; }
+  .reception-template-action .btn { width: 100%; }
   .paste-reception-card { padding: 15px 13px; border-radius: 14px; }
   .paste-reception-head { align-items: flex-start; }
   .paste-reception-head .btn { min-width: 88px; }
@@ -1688,6 +1706,28 @@ body {
   background: #f1f8f5;
 }
 .payment-complete-btn:disabled { opacity: .55; cursor: wait; }
+.record-hide-btn {
+  min-height: 32px;
+  padding: 6px 11px;
+  border: 1px solid #d2b6ba;
+  border-radius: 8px;
+  color: #8b4b53;
+  background: #fff8f8;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all .16s ease;
+}
+.record-hide-btn:hover { color: #fff; border-color: #9f5059; background: #a95760; }
+.record-hide-btn.restore { color: #315b49; border-color: #9fc6b5; background: #f1faf6; }
+.record-hide-btn.restore:hover { color: #fff; border-color: #37775b; background: #43866a; }
+.record-hide-btn:disabled { opacity: .55; cursor: wait; }
+.hidden-list-toggle.active {
+  color: #fff;
+  border-color: var(--navy);
+  background: var(--navy);
+}
 .record-card.payment-completed {
   border-color: #8ebba7 !important;
   background: linear-gradient(135deg, #fff 0%, #f4faf7 100%) !important;

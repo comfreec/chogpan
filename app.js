@@ -129,6 +129,7 @@
     searchQuery: '',
     monthFilter: '',
     managerFilter: '',
+    showHiddenRecords: false,
     unsubscribe: null,
   };
 
@@ -615,6 +616,22 @@
     }
   }
 
+  async function setRecordHidden(id, hidden) {
+    const record = state.records.find((r) => r.id === id);
+    if (!record) throw new Error('접수 정보를 찾을 수 없습니다.');
+    const updates = {
+      isHidden: hidden,
+      hiddenAt: hidden ? Date.now() : null,
+      updatedAt: Date.now(),
+    };
+    if (state.fbEnabled) {
+      await fbUpdate(id, updates);
+    }
+    Object.assign(record, updates);
+    if (!state.fbEnabled) saveLocalRecords();
+    renderList();
+  }
+
   // ===== Form =====
   function readForm() {
     const pastedData = extractReceptionPaste($('#receptionPasteText')?.value || '');
@@ -755,9 +772,44 @@
     });
   }
 
+  const RECEPTION_REQUEST_TEMPLATE = `💧 렌탈 접수 정보 안내
+
+안녕하세요~ 😊
+렌탈 접수를 위해 아래 내용을 작성하신 후 문자로 보내주세요.
+
+👤 성함 ㅡ
+📱 핸드폰번호 ㅡ
+📡 통신사 ㅡ
+🎂 생년월일 ㅡ
+🏠 설치주소 ㅡ
+
+💳 결제방식(은행 or 카드 중 선택) ㅡ
+※ 계약자 본인 명의만 가능합니다.
+
+🏦 은행명 or 카드명 ㅡ
+🔢 계좌번호 or 카드번호 ㅡ
+
+📅 설치 원하시는 날짜 ㅡ
+
+감사합니다~^^`;
+
+  async function sendReceptionRequestTemplate() {
+    const isAppleMobile = /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+      (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+    const isMobile = isAppleMobile || /Android/i.test(navigator.userAgent);
+    if (isMobile) {
+      const separator = isAppleMobile ? '&' : '?';
+      window.location.href = `sms:${separator}body=${encodeURIComponent(RECEPTION_REQUEST_TEMPLATE)}`;
+      showToast('문자 앱을 열었습니다. 받는 고객을 선택하세요.', 'success');
+      return;
+    }
+    const copied = await copyToClipboard(RECEPTION_REQUEST_TEMPLATE);
+    showToast(copied ? '접수양식이 복사되었습니다. 문자에 붙여넣으세요.' : '접수양식 복사에 실패했습니다.', copied ? 'success' : 'error');
+  }
+
   function extractReceptionPaste(text) {
     const definitions = [
-      ['customerName', /^(?:성함|고객명|이름)\s*(?:[ㅡ:：]|-\s*)?\s*(.*)$/i],
+      ['customerName', /^(?:성함|성명|고객명|이름)\s*(?:[ㅡ:：]|-\s*)?\s*(.*)$/i],
       ['customerPhone', /^(?:핸드폰\s*번호|휴대폰\s*번호|핸드폰|휴대폰|연락처)\s*(?:[ㅡ:：]|-\s*)?\s*(.*)$/i],
       ['telecom', /^(?:통신사|통신망)\s*(?:[ㅡ:：]|-\s*)?\s*(.*)$/i],
       ['birthDate', /^(?:생년월일|생일)\s*(?:[ㅡ:：]|-\s*)?\s*(.*)$/i],
@@ -768,19 +820,34 @@
       ['installDate', /^(?:설(?:치|지)\s*원하시는\s*날짜|설(?:치|지)\s*원하는\s*날짜|설(?:치|지)\s*희망일|설(?:치|지)\s*희망\s*날짜|설(?:치|지)\s*날짜)\s*(?:[ㅡ:：]|-\s*)?\s*(.*)$/i],
     ];
     const lines = String(text || '').replace(/\r/g, '').split('\n').map((line) => line.trim()).filter(Boolean);
+    const normalizeLine = (line) => line.replace(/^[^가-힣A-Za-z0-9]+/, '').trim();
     const result = {};
     for (let i = 0; i < lines.length; i += 1) {
-      const line = lines[i];
+      const line = normalizeLine(lines[i]);
       if (/본인\s*명의|계약자.*명의/.test(line)) continue;
       const matched = definitions.find(([, regex]) => regex.test(line));
       if (!matched) continue;
       const match = matched[1].exec(line);
       let value = (match?.[1] || '').trim();
-      if (!value && lines[i + 1] && !definitions.some(([, regex]) => regex.test(lines[i + 1]))) {
-        value = lines[i + 1].trim();
+      const nextLine = lines[i + 1] ? normalizeLine(lines[i + 1]) : '';
+      if (!value && nextLine && !definitions.some(([, regex]) => regex.test(nextLine))) {
+        value = nextLine;
         i += 1;
       }
       if (value) result[matched[0]] = value;
+    }
+
+    // "자동이체(부산은행 087-12-041555-0 예금주: 홍길동)"처럼
+    // 결제 정보가 한 줄에 함께 들어온 경우 은행명과 계좌번호를 분리한다.
+    const paymentDetail = result.payMethod || '';
+    if (paymentDetail && /자동\s*이체|계좌\s*이체|은행/.test(paymentDetail)) {
+      const detail = paymentDetail.replace(/^[^(]*\(?\s*/, '').replace(/\)?\s*$/, '').trim();
+      const bankMatch = detail.match(/([가-힣A-Za-z0-9]+(?:은행|뱅크|농협|수협|신협|새마을금고))/i);
+      const accountMatch = detail.match(/\b(\d{2,6}(?:-\d{1,8}){1,5})\b|\b(\d{10,16})\b/);
+      const holderMatch = detail.match(/예금주\s*(?:[:：ㅡ]|-\s*)?\s*([^,)]+)/i);
+      if (!result.company && bankMatch) result.company = bankMatch[1].trim();
+      if (!result.paymentNumber && accountMatch) result.paymentNumber = (accountMatch[1] || accountMatch[2]).trim();
+      if (!result.accountHolder && holderMatch) result.accountHolder = holderMatch[1].trim();
     }
     return result;
   }
@@ -896,6 +963,7 @@
   }
 
   function bindForm() {
+    $('#sendReceptionTemplateBtn')?.addEventListener('click', sendReceptionRequestTemplate);
     $('#parseReceptionBtn')?.addEventListener('click', applyReceptionPaste);
     $('#receptionPasteText')?.addEventListener('paste', () => {
       setTimeout(applyReceptionPaste, 0);
@@ -1151,16 +1219,16 @@
 
   const CUSTOMER_MESSAGE_STEPS = [
     {
-      title: '접수 직후',
-      text: '접수해드렸습니다~\n조금후 핸드폰본인인증 문자오면 인증부탁드립니다~\n인증후 전자계약서 오면 싸인 부탁드립니다~^^',
+      title: '✅ 접수 직후',
+      text: '✅ 렌탈 접수가 완료되었습니다~\n\n잠시 후\n📱 핸드폰 본인인증 문자가 오면 인증 부탁드립니다.\n\n인증 후\n📝 전자계약서가 오면 싸인 부탁드립니다~^^',
     },
     {
-      title: '전자계약서 발송 시',
-      text: '전자계약서 보내드리겠습니다~\n싸인 부탁드립니다~',
+      title: '📝 전자계약서 발송 시',
+      text: '📝 전자계약서를 보내드리겠습니다~\n\n내용 확인 후 싸인 부탁드립니다~ 😊',
     },
     {
-      title: '제품 설치 후',
-      text: '고객님~\n제품 설치 후 사진 찍어 보내주시면 다음 날까지 입금해드리겠습니다~^^',
+      title: '📦 제품 설치 후',
+      text: '고객님~ 😊\n\n📦 제품 설치 후 설치 사진을 찍어 보내주세요.\n사진 확인 후 다음 날까지 입금해드리겠습니다~ 💰',
     },
   ];
 
@@ -1214,7 +1282,14 @@
   // ===== List Rendering =====
   function renderList() {
     const container = $('#listContainer');
-    let list = state.records.slice();
+    let list = state.records.filter((r) => Boolean(r.isHidden) === state.showHiddenRecords);
+    const title = $('#listTitle');
+    const hiddenButton = $('#hiddenRecordsBtn');
+    if (title) title.textContent = state.showHiddenRecords ? '🗄️ 보관 접수 목록' : '접수 목록';
+    if (hiddenButton) {
+      hiddenButton.textContent = state.showHiddenRecords ? '← 일반 목록' : '🗄️ 보관 목록';
+      hiddenButton.classList.toggle('active', state.showHiddenRecords);
+    }
 
     // 텍스트 검색 (이름, 전화번호, 제품명, 모델명, 주소, 담당자)
     if (state.searchQuery) {
@@ -1256,11 +1331,11 @@
     // 건수 표시
     const countEl = $('#listCount');
     if (countEl) {
-      countEl.textContent = list.length > 0 ? `총 ${list.length}건` : '';
+      countEl.textContent = list.length > 0 ? `${state.showHiddenRecords ? '보관 접수 ' : ''}총 ${list.length}건` : '';
     }
 
     if (list.length === 0) {
-      container.innerHTML = `<p class="empty-msg">${(state.searchQuery || state.monthFilter) ? '검색 결과가 없습니다.' : '아직 저장된 접수가 없습니다.'}</p>`;
+      container.innerHTML = `<p class="empty-msg">${(state.searchQuery || state.monthFilter) ? '검색 결과가 없습니다.' : (state.showHiddenRecords ? '보관된 접수가 없습니다.' : '아직 저장된 접수가 없습니다.')}</p>`;
       return;
     }
     container.innerHTML = list.map((r) => {
@@ -1276,6 +1351,9 @@
               <span class="record-date">${formatDate(r.createdAt)}</span>
               <button type="button" class="payment-complete-btn${r.paymentCompleted ? ' completed' : ''}" data-action="payment-complete" aria-pressed="${r.paymentCompleted ? 'true' : 'false'}">
                 ${r.paymentCompleted ? '완료 취소' : '입금완료'}
+              </button>
+              <button type="button" class="record-hide-btn${r.isHidden ? ' restore' : ''}" data-action="record-hidden">
+                ${r.isHidden ? '보관 해제' : '보관'}
               </button>
             </div>
           </div>
@@ -2410,6 +2488,8 @@
           }
         }
 
+        if (tab !== 'list') state.showHiddenRecords = false;
+
         $$('.tab-btn').forEach((b) => b.classList.toggle('active', b === btn));
         $$('.tab-content').forEach((c) => c.classList.toggle('active', c.id === 'tab-' + tab));
         if (tab === 'list') { refreshMonthFilter(); refreshManagerFilter(); renderList(); }
@@ -2424,6 +2504,21 @@
 
   // ===== List Tab =====
   function bindList() {
+    $('#hiddenRecordsBtn')?.addEventListener('click', () => {
+      if (state.showHiddenRecords) {
+        state.showHiddenRecords = false;
+        renderList();
+        return;
+      }
+      const pw = prompt('보관 목록을 보려면 비밀번호를 입력하세요.');
+      if (pw === null) return;
+      if (pw !== SETTINGS_PW) {
+        showToast('비밀번호가 틀렸습니다.', 'error');
+        return;
+      }
+      state.showHiddenRecords = true;
+      renderList();
+    });
     $('#searchInput').addEventListener('input', (e) => {
       state.searchQuery = e.target.value;
       renderList();
@@ -2439,6 +2534,29 @@
     $('#listContainer').addEventListener('click', async (e) => {
       const card = e.target.closest('.record-card');
       if (!card) return;
+      const hiddenBtn = e.target.closest('[data-action="record-hidden"]');
+      if (hiddenBtn) {
+        e.stopPropagation();
+        const record = state.records.find((r) => r.id === card.dataset.id);
+        if (!record) return;
+        const hidden = !record.isHidden;
+        const pw = prompt(hidden ? '접수를 보관하려면 비밀번호를 입력하세요.' : '보관을 해제하려면 비밀번호를 입력하세요.');
+        if (pw === null) return;
+        if (pw !== SETTINGS_PW) {
+          showToast('비밀번호가 틀렸습니다.', 'error');
+          return;
+        }
+        if (!confirm(hidden ? `"${record.customerName || ''}" 접수를 보관할까요?` : `"${record.customerName || ''}" 접수를 일반 목록으로 복원할까요?`)) return;
+        hiddenBtn.disabled = true;
+        try {
+          await setRecordHidden(record.id, hidden);
+          showToast(hidden ? '접수를 보관했습니다.' : '일반 목록으로 복원했습니다.', 'success');
+        } catch (err) {
+          hiddenBtn.disabled = false;
+          showToast('보관 상태 변경 실패: ' + (err.message || err), 'error');
+        }
+        return;
+      }
       const paymentBtn = e.target.closest('[data-action="payment-complete"]');
       if (paymentBtn) {
         e.stopPropagation();
